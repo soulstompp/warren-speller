@@ -84,8 +84,10 @@ impl Names {
         None
     }
 
-    /// A kept name as the server compares it: two names are one where these are equal.
-    fn compared<'a>(&self, named: Named, name: &'a str) -> Cow<'a, str> {
+    /// A kept name as the server compares it: two names are one where these are equal. Under
+    /// MySQL's rule a column's is the name case folded, and a table's is the name itself where
+    /// `lower_case_table_names` is 0, case folded where it is not; under PostgreSQL's, the name.
+    pub fn compared<'a>(&self, named: Named, name: &'a str) -> Cow<'a, str> {
         match (self, named) {
             (Names::Postgres, _)
             | (
@@ -252,6 +254,22 @@ mod tests {
             assert_eq!(mysql.same(Named::Table, "ÉCOLE", "école"), lctn == 1);
             assert!(mysql.same(Named::Table, "orders", "orders"));
             assert!(!mysql.same(Named::Table, "orders", "order"));
+        }
+    }
+
+    #[test]
+    fn a_name_as_compared_is_folded_where_the_server_folds_it() {
+        for lctn in [0, 1, 2] {
+            let mysql = Names::MySql {
+                lower_case_table_names: lctn,
+            };
+            assert_eq!(mysql.compared(Named::Column, "ID"), "id");
+            assert_eq!(mysql.compared(Named::Column, "Straße"), "straße");
+            let table = mysql.compared(Named::Table, "Orders");
+            assert_eq!(table, if lctn == 0 { "Orders" } else { "orders" });
+        }
+        for named in [Named::Column, Named::Table] {
+            assert_eq!(Names::Postgres.compared(named, "Orders"), "Orders");
         }
     }
 

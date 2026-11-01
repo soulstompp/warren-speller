@@ -15,7 +15,8 @@ MySQL's, given `lower_case_table_names`, where columns compare without case by U
 folding (Unicode 17.0.0) and tables exactly under 0; or PostgreSQL's, where a name written without
 quotes is folded to lower case, A to Z only, and a quoted one compares exactly. A name is read with
 a quote the statement doubled inside it once, and written with each quote inside it twice.
-`Names::collision` finds two names of a list the server reads as one.
+`Names::collision` finds two names of a list the server reads as one, and `Names::compared` gives a
+name as the server compares it, the name a derived schema gives a column.
 
 The crate is `(MIT OR Apache-2.0) AND Unicode-3.0`: the case-folding table is Unicode's data,
 under the Unicode License v3, in `LICENSE-UNICODE`.
