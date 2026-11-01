@@ -96,7 +96,8 @@ fn identities(q: &mut Query, ctx: &Ctx, used: &mut BTreeSet<String>) {
             let scope = ctx.inside(&before);
             let Some(with) = &mut q.with else { return };
             let cte = &mut with.cte_tables[i];
-            if !(recursive && relations::reads_table(&cte.query, &cte.alias.name.value)) {
+            if !(recursive && relations::reads_table(&cte.query, &sql::NAMES.kept(&cte.alias.name)))
+            {
                 identities(&mut cte.query, &scope, used);
             }
         }

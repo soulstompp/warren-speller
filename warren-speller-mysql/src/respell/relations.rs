@@ -9,6 +9,7 @@
 
 use crate::catalog::{Catalog, Kind};
 use crate::sql;
+use crate::sql::NAMES;
 use sqlparser::ast::{
     BinaryOperator, CastKind, DataType, Expr, GroupByExpr, Ident, ObjectName, Query, Select,
     SelectItem, SetExpr, SetOperator, SetQuantifier, TableFactor, TableWithJoins, Value, Visit,
@@ -16,10 +17,8 @@ use sqlparser::ast::{
 };
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
-use warren_speller_sql::relations::function_name;
 pub use warren_speller_sql::relations::{
-    aggregate, bare, column_at, conditions, connected, fresh, inner_joins_only, names_used, plain,
-    reads_table, relations_of, tables_read, times_read, Aggregate, What,
+    bare, conditions, fresh, inner_joins_only, names_used, plain, Aggregate, What,
 };
 
 /// A column a relation returns, compared as MySQL compares it.
@@ -34,7 +33,47 @@ pub type Rel = warren_speller_sql::relations::Rel<Kind>;
 /// Every column reference of an expression written as `relation.column`, in backquotes where it is
 /// quoted; none when a reference names no column of `rels`, or names one ambiguously.
 pub fn qualified(e: &Expr, rels: &[Rel]) -> Option<Expr> {
-    warren_speller_sql::relations::qualified(e, rels, sql::QUOTE)
+    warren_speller_sql::relations::qualified(e, rels, sql::QUOTE, NAMES)
+}
+
+/// The relation and column a plain column reference names among `rels`, by MySQL's names.
+pub fn column_at(e: &Expr, rels: &[Rel]) -> Option<(usize, usize)> {
+    warren_speller_sql::relations::column_at(e, rels, NAMES)
+}
+
+/// The relations an expression's column references name, by their position in `rels`.
+pub fn relations_of(e: &Expr, rels: &[Rel]) -> BTreeSet<usize> {
+    warren_speller_sql::relations::relations_of(e, rels, NAMES)
+}
+
+/// Whether some of `rels` are joined to each other by the conditions.
+pub fn connected(members: &[usize], conds: &[Expr], rels: &[Rel]) -> bool {
+    warren_speller_sql::relations::connected(members, conds, rels, NAMES)
+}
+
+/// Whether a query reads a table or WITH query of the given name, at any depth.
+pub fn reads_table(q: &Query, table: &str) -> bool {
+    warren_speller_sql::relations::reads_table(q, table, NAMES)
+}
+
+/// The number of FROM items anywhere in a statement that name `table` alone.
+pub fn times_read<V: Visit + ?Sized>(node: &V, table: &str) -> usize {
+    warren_speller_sql::relations::times_read(node, table, NAMES)
+}
+
+/// The names of the tables and WITH queries a part of a statement reads by one name alone.
+pub fn tables_read<V: Visit + ?Sized>(node: &V) -> BTreeSet<String> {
+    warren_speller_sql::relations::tables_read(node, NAMES)
+}
+
+/// The aggregate a function call is, when the respelling can take it apart.
+pub fn aggregate(f: &sqlparser::ast::Function) -> Option<Aggregate> {
+    warren_speller_sql::relations::aggregate(f, NAMES)
+}
+
+/// A function's name, in capitals, when it is one plain name.
+fn function_name(f: &sqlparser::ast::Function) -> Option<String> {
+    warren_speller_sql::relations::function_name(f, NAMES)
 }
 
 /// A WITH query in scope: its name, and what it returns when that can be read.
@@ -75,12 +114,12 @@ impl<'c> Ctx<'c> {
         let mut ctx = self.clone();
         if let Some(with) = &q.with {
             for cte in &with.cte_tables {
-                let name = cte.alias.name.value.clone();
+                let name = NAMES.kept(&cte.alias.name);
                 let shape = if with.recursive && reads_table(&cte.query, &name) {
                     recursive_shape(&cte.query, &ctx, &cte.alias.columns_names())
                 } else {
                     ctx.shape(&cte.query)
-                        .and_then(|s| s.renamed(&cte.alias.columns_names()))
+                        .and_then(|s| s.renamed(&cte.alias.columns_names(), NAMES))
                 };
                 ctx.ctes.push(Cte { name, shape });
             }
@@ -154,9 +193,9 @@ impl<'c> Ctx<'c> {
                 SelectItem::UnnamedExpr(e) | SelectItem::ExprWithAlias { expr: e, .. } => {
                     let at = column_at(e, &rels);
                     let name = match (item, e) {
-                        (SelectItem::ExprWithAlias { alias, .. }, _) => Some(alias.value.clone()),
-                        (_, Expr::Identifier(i)) => Some(i.value.clone()),
-                        (_, Expr::CompoundIdentifier(p)) => p.last().map(|i| i.value.clone()),
+                        (SelectItem::ExprWithAlias { alias, .. }, _) => Some(NAMES.kept(alias)),
+                        (_, Expr::Identifier(i)) => Some(NAMES.kept(i)),
+                        (_, Expr::CompoundIdentifier(p)) => p.last().map(|i| NAMES.kept(i)),
                         _ => None,
                     };
                     let (not_null, kind) = match at {
@@ -295,13 +334,15 @@ impl<'c> Ctx<'c> {
                 }
                 let parts = idents(name)?;
                 let (shape, listed, what) = match parts.as_slice() {
-                    [t] if self.cte(&t.value).is_some() => {
-                        let shape = self.cte(&t.value)?.shape.clone()?;
+                    [t] if self.cte(&NAMES.kept(t)).is_some() => {
+                        let shape = self.cte(&NAMES.kept(t))?.shape.clone()?;
                         let listed = vec![true; shape.columns.len()];
-                        (shape, listed, What::Cte(t.value.clone()))
+                        (shape, listed, What::Cte(NAMES.kept(t)))
                     }
-                    [t] => self.base(&t.value)?,
-                    [db, t] if db.value == self.catalog.database => self.base(&t.value)?,
+                    [t] => self.base(&NAMES.kept(t))?,
+                    [db, t] if NAMES.kept(db) == self.catalog.database => {
+                        self.base(&NAMES.kept(t))?
+                    }
                     _ => return None,
                 };
                 let qualifier = match alias {
@@ -324,7 +365,9 @@ impl<'c> Ctx<'c> {
                 alias: Some(alias),
                 sample: None,
             } => {
-                let shape = self.shape(subquery)?.renamed(&alias.columns_names())?;
+                let shape = self
+                    .shape(subquery)?
+                    .renamed(&alias.columns_names(), NAMES)?;
                 let listed = vec![true; shape.columns.len()];
                 Some(Rel {
                     factor: tf.clone(),
@@ -391,7 +434,7 @@ fn recursive_shape(q: &Query, ctx: &Ctx, names: &[Ident]) -> Option<Shape> {
         c.not_null = false;
     }
     shape.unique.clear();
-    shape.renamed(names)
+    shape.renamed(names, NAMES)
 }
 
 fn idents(name: &ObjectName) -> Option<Vec<Ident>> {

@@ -111,7 +111,7 @@ pub fn fold(q: &Query, ctx: &Ctx, used: &mut BTreeSet<String>) -> Option<Query> 
             match &mut out.with {
                 Some(with) => {
                     with.cte_tables
-                        .retain(|c| !block.merged.contains(&c.alias.name.value));
+                        .retain(|c| !block.merged.contains(&sql::NAMES.kept(&c.alias.name)));
                     with.cte_tables.append(&mut added.cte_tables);
                 }
                 None => out.with = Some(added),
@@ -345,7 +345,7 @@ fn mergeable<'a, 'c>(rel: &'a Rel, q: &'a Query, ctx: &Ctx<'c>) -> Option<(&'a S
             let at = with
                 .cte_tables
                 .iter()
-                .position(|c| c.alias.name.value == *name)?;
+                .position(|c| sql::NAMES.kept(&c.alias.name) == *name)?;
             let cte = &with.cte_tables[at];
             if (with.recursive && reads_table(&cte.query, name))
                 || times_read(q, name) != 1
@@ -404,7 +404,7 @@ fn substituted(e: &Expr, qualifier: &str, by: &HashMap<String, Expr>) -> Option<
         fn pre_visit_expr(&mut self, e: &mut Expr) -> ControlFlow<()> {
             if let Expr::CompoundIdentifier(p) = e {
                 if p.len() == 2 && p[0].value == self.qualifier {
-                    match self.by.get(&p[1].value.to_lowercase()) {
+                    match self.by.get(&sql::NAMES.kept(&p[1]).to_lowercase()) {
                         Some(v) => {
                             *e = match v {
                                 Expr::Identifier(_)

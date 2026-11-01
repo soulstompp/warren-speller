@@ -17,6 +17,10 @@ with these changes:
 - It reads a statement's relations, joins and conditions, and the statement's text, through
   [warren-speller-sql][sql], in MySQL's dialect and with MySQL's quotes. No respelling changes
   with it.
+- It reads names by MySQL's rule, on a server whose `lower_case_table_names` is 0: a column a
+  statement names is found without case by Unicode's simple case folding, where only the letters
+  A to Z were compared without case; tables and table aliases compare exactly, as before. A name
+  quoted with a doubled backtick inside is read with one.
 
 [before]: https://docs.rs/crate/warren-mysql-speller/0.1.1/source/CHANGELOG.md
 [sql]: https://github.com/soulstompp/warren-speller/blob/HEAD/warren-speller-sql/README.md

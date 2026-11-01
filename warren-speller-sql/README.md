@@ -33,7 +33,16 @@ It is a library, licensed `MIT OR Apache-2.0`.
   `GROUP BY`, whether a query has nothing around its body, the tables it reads and how many times,
   and every name it uses.
 - **A name to write:** one the statement does not use, for something a speller adds; written plain
-  where it can be, and in the dialect's quotes otherwise.
+  where it can be, and in the dialect's quotes otherwise, each quote inside it written twice.
+- **Names, as the server compares them:** every name a statement writes is read as the server keeps
+  it, a quote it doubles read once, and compared by the server's rule.
+  - **MySQL's:** columns, indexes, column aliases and user variables without case, each character
+    folded by Unicode's simple case folding (one character to one, so `ß` stays `ß`); tables,
+    databases, table aliases and WITH queries exactly where `lower_case_table_names` is 0, and
+    folded where it is not.
+  - **PostgreSQL's:** a name written without quotes in lower case, the letters A to Z and no
+    others; a quoted name exactly; either kept to its first 63 bytes.
+  - And the first two names of a list that the server would read as one.
 
 ## What it leaves to the speller
 
@@ -43,7 +52,8 @@ Each engine answers these its own way, so each speller brings its own answers:
   reads its catalog into the relations, and how a column compares is the speller's own type.
 - **The dialect's functions:** which are aggregates, and which may give another value on a second
   call.
-- **The dialect:** the one a text is read in, and the quote a name is written in.
+- **The dialect:** the one a text is read in, the quote a name is written in, and the server's rule
+  for names, with what it needs to know of the server (MySQL's `lower_case_table_names`).
 - **What to write** in place of the statement.
 
 ## Using it
@@ -52,7 +62,10 @@ Each engine answers these its own way, so each speller brings its own answers:
   as statements, one query or one expression. `text::ident(name, quote)` writes a name.
 - `relations::Rel<K>` is a relation a `SELECT` reads, `K` how the speller's catalog says a column
   compares. `relations::conditions`, `relations::inner_joins_only` and the functions beside them
-  read a `SELECT` and its relations.
+  read a `SELECT` and its relations, each comparing names by the rule it is given.
+- `names::Names` is the rule: `Names::MySql { lower_case_table_names }` or `Names::Postgres`.
+  `Names::kept` reads a name as the server keeps it, `Names::same` compares two, and
+  `Names::collision` finds the first two of a list the server reads as one.
 - The crate re-exports sqlparser, so the syntax trees are the ones it reads.
 
 ## License
@@ -65,6 +78,9 @@ Licensed under either of
 - MIT license ([LICENSE-MIT][LICENSE-MIT] or <http://opensource.org/licenses/MIT>)
 
 at your option.
+
+The table of Unicode's simple case folding (`src/names/case_folding.rs`, Unicode 17.0.0) is
+Unicode's data, taken from `CaseFolding.txt` under the Unicode License v3, whose notice it carries.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any

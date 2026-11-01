@@ -8,9 +8,16 @@ use sqlparser::ast::{Expr, Ident, Query, Statement};
 use sqlparser::dialect::MySqlDialect;
 use sqlparser::parser::ParserError;
 use sqlparser::tokenizer::{Token, Tokenizer};
+use warren_speller_sql::names::Names;
 
 /// The quote MySQL writes a name in.
 pub(crate) const QUOTE: char = '`';
+
+/// How MySQL keeps and compares names, on a server whose `lower_case_table_names` is 0, Linux's
+/// default: tables and table aliases compared exactly.
+pub(crate) const NAMES: Names = Names::MySql {
+    lower_case_table_names: 0,
+};
 
 /// Whether a text holds `||` or `&&`, which the parser reads otherwise than MySQL may: MySQL reads
 /// `||` as OR unless the session's sql_mode has PIPES_AS_CONCAT, and `&&` as AND, binding as

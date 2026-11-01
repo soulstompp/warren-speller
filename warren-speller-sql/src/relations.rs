@@ -6,8 +6,10 @@
 //! conditions of its WHERE and its joins' ONs, as one list; and every column reference written as
 //! `relation.column`.
 //!
-//! How a column compares is the caller's own type, `K`, as the caller's catalog tells it.
+//! How a column compares is the caller's own type, `K`, as the caller's catalog tells it; how a
+//! name compares is the server's rule, [`Names`].
 
+use crate::names::{doubled, Named, Names};
 use sqlparser::ast::{
     BinaryOperator, DuplicateTreatment, Expr, FunctionArg, FunctionArgExpr, FunctionArguments,
     GroupByExpr, Ident, JoinConstraint, JoinOperator, ObjectName, Query, Select, SelectFlavor,
@@ -19,7 +21,8 @@ use std::ops::ControlFlow;
 /// A column a relation returns.
 #[derive(Debug, Clone)]
 pub struct Out<K> {
-    /// Its name; none where the server would name it by the text of its expression.
+    /// Its name, as the server keeps it; none where the server would name it by the text of its
+    /// expression.
     pub name: Option<String>,
     pub not_null: bool,
     /// How it compares; none where that cannot be told.
@@ -35,8 +38,8 @@ pub struct Shape<K> {
 }
 
 impl<K> Shape<K> {
-    /// The position of a column by the name a statement gives it.
-    pub fn position(&self, name: &str) -> Option<usize> {
+    /// The position of a column by its name, as the server keeps it.
+    pub fn position(&self, name: &str, names: Names) -> Option<usize> {
         let found: Vec<usize> = self
             .columns
             .iter()
@@ -44,7 +47,7 @@ impl<K> Shape<K> {
             .filter(|(_, c)| {
                 c.name
                     .as_deref()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                    .is_some_and(|n| names.same(Named::Column, n, name))
             })
             .map(|(i, _)| i)
             .collect();
@@ -54,16 +57,16 @@ impl<K> Shape<K> {
         }
     }
 
-    /// The columns renamed by a list of names, in order.
-    pub fn renamed(mut self, names: &[Ident]) -> Option<Shape<K>> {
-        if names.is_empty() {
+    /// The columns renamed by a list of names as a statement writes them, in order.
+    pub fn renamed(mut self, columns: &[Ident], names: Names) -> Option<Shape<K>> {
+        if columns.is_empty() {
             return Some(self);
         }
-        if names.len() != self.columns.len() {
+        if columns.len() != self.columns.len() {
             return None;
         }
-        for (c, n) in self.columns.iter_mut().zip(names) {
-            c.name = Some(n.value.clone());
+        for (c, n) in self.columns.iter_mut().zip(columns) {
+            c.name = Some(names.kept(n));
         }
         Some(self)
     }
@@ -187,14 +190,16 @@ pub fn conjuncts(e: &Expr) -> Vec<Expr> {
 }
 
 /// The relation and column a plain column reference names among `rels`.
-pub fn column_at<K>(e: &Expr, rels: &[Rel<K>]) -> Option<(usize, usize)> {
+pub fn column_at<K>(e: &Expr, rels: &[Rel<K>], names: Names) -> Option<(usize, usize)> {
+    let table = |a: &Ident, b: &Ident| names.same(Named::Table, &names.kept(a), &names.kept(b));
     match e {
-        Expr::Nested(inner) => column_at(inner, rels),
+        Expr::Nested(inner) => column_at(inner, rels, names),
         Expr::Identifier(id) => {
+            let name = names.kept(id);
             let found: Vec<(usize, usize)> = rels
                 .iter()
                 .enumerate()
-                .filter_map(|(r, rel)| Some((r, rel.shape.position(&id.value)?)))
+                .filter_map(|(r, rel)| Some((r, rel.shape.position(&name, names)?)))
                 .collect();
             match found.as_slice() {
                 [one] => Some(*one),
@@ -206,7 +211,7 @@ pub fn column_at<K>(e: &Expr, rels: &[Rel<K>]) -> Option<(usize, usize)> {
                 [q, c] => (
                     rels.iter()
                         .enumerate()
-                        .filter(|(_, r)| r.qualifier.value == q.value)
+                        .filter(|(_, r)| table(&r.qualifier, q))
                         .map(|(i, _)| i)
                         .collect(),
                     c,
@@ -216,7 +221,7 @@ pub fn column_at<K>(e: &Expr, rels: &[Rel<K>]) -> Option<(usize, usize)> {
                         .enumerate()
                         .filter(|(_, r)| {
                             !r.aliased
-                                && matches!(r.written.as_slice(), [d, n] if d.value == db.value && n.value == t.value)
+                                && matches!(r.written.as_slice(), [d, n] if table(d, db) && table(n, t))
                         })
                         .map(|(i, _)| i)
                         .collect(),
@@ -225,18 +230,34 @@ pub fn column_at<K>(e: &Expr, rels: &[Rel<K>]) -> Option<(usize, usize)> {
                 _ => return None,
             };
             let [r] = matches.as_slice() else { return None };
-            Some((*r, rels[*r].shape.position(&column.value)?))
+            Some((*r, rels[*r].shape.position(&names.kept(column), names)?))
         }
         _ => None,
     }
 }
 
-/// A function's name, in capitals, when it is one plain name.
-pub fn function_name(f: &sqlparser::ast::Function) -> Option<String> {
+/// A function's name when it is one plain name: in ASCII capitals under MySQL's rule, as the
+/// server keeps it under PostgreSQL's.
+pub fn function_name(f: &sqlparser::ast::Function, names: Names) -> Option<String> {
     let [part] = f.name.0.as_slice() else {
         return None;
     };
-    Some(part.as_ident()?.value.to_ascii_uppercase())
+    let name = names.kept(part.as_ident()?);
+    Some(match names {
+        Names::MySql { .. } => name.to_ascii_uppercase(),
+        Names::Postgres => name,
+    })
+}
+
+/// A function's name in ASCII capitals where it may name one of the server's own functions; none
+/// where it cannot: under PostgreSQL's rule, a name kept with a capital in it.
+fn own_function(f: &sqlparser::ast::Function, names: Names) -> Option<String> {
+    let name = function_name(f, names)?;
+    match names {
+        Names::MySql { .. } => Some(name),
+        Names::Postgres if name.bytes().any(|b| b.is_ascii_uppercase()) => None,
+        Names::Postgres => Some(name.to_ascii_uppercase()),
+    }
 }
 
 /// An aggregate the respelling can take apart, and what it reads.
@@ -251,7 +272,7 @@ pub enum Aggregate {
 }
 
 /// The aggregate a function call is, when the respelling can take it apart.
-pub fn aggregate(f: &sqlparser::ast::Function) -> Option<Aggregate> {
+pub fn aggregate(f: &sqlparser::ast::Function, names: Names) -> Option<Aggregate> {
     if f.filter.is_some()
         || f.null_treatment.is_some()
         || !f.within_group.is_empty()
@@ -279,7 +300,7 @@ pub fn aggregate(f: &sqlparser::ast::Function) -> Option<Aggregate> {
         Some([e]) => Some(e.clone()),
         _ => None,
     };
-    match function_name(f)?.as_str() {
+    match own_function(f, names)?.as_str() {
         "COUNT" => match list.args.as_slice() {
             [FunctionArg::Unnamed(FunctionArgExpr::Wildcard)] if !distinct => {
                 Some(Aggregate::CountRows)
@@ -294,37 +315,17 @@ pub fn aggregate(f: &sqlparser::ast::Function) -> Option<Aggregate> {
     }
 }
 
-/// Whether a query reads a table of the given name, at any depth.
-pub fn reads_table(q: &Query, table: &str) -> bool {
-    struct Reads<'a> {
-        table: &'a str,
-        found: bool,
-    }
-    impl Visitor for Reads<'_> {
-        type Break = ();
-        fn pre_visit_table_factor(&mut self, tf: &TableFactor) -> ControlFlow<()> {
-            if let TableFactor::Table { name, .. } = tf {
-                if let [part] = name.0.as_slice() {
-                    if part.as_ident().is_some_and(|i| i.value == self.table) {
-                        self.found = true;
-                    }
-                }
-            }
-            ControlFlow::Continue(())
-        }
-    }
-    let mut r = Reads {
-        table,
-        found: false,
-    };
-    let _ = q.visit(&mut r);
-    r.found
+/// Whether a query reads a table of the given name, as the server keeps it, at any depth.
+pub fn reads_table(q: &Query, table: &str, names: Names) -> bool {
+    times_read(q, table, names) > 0
 }
 
-/// The number of FROM items anywhere in a statement that name `table` alone.
-pub fn times_read<V: Visit + ?Sized>(node: &V, table: &str) -> usize {
+/// The number of FROM items anywhere in a statement that name `table` alone, the name as the
+/// server keeps it.
+pub fn times_read<V: Visit + ?Sized>(node: &V, table: &str, names: Names) -> usize {
     struct Count<'a> {
         table: &'a str,
+        names: Names,
         n: usize,
     }
     impl Visitor for Count<'_> {
@@ -332,7 +333,11 @@ pub fn times_read<V: Visit + ?Sized>(node: &V, table: &str) -> usize {
         fn pre_visit_table_factor(&mut self, tf: &TableFactor) -> ControlFlow<()> {
             if let TableFactor::Table { name, .. } = tf {
                 if let [part] = name.0.as_slice() {
-                    if part.as_ident().is_some_and(|i| i.value == self.table) {
+                    let names = self.names;
+                    if part
+                        .as_ident()
+                        .is_some_and(|i| names.same(Named::Table, &names.kept(i), self.table))
+                    {
                         self.n += 1;
                     }
                 }
@@ -340,7 +345,7 @@ pub fn times_read<V: Visit + ?Sized>(node: &V, table: &str) -> usize {
             ControlFlow::Continue(())
         }
     }
-    let mut c = Count { table, n: 0 };
+    let mut c = Count { table, names, n: 0 };
     let _ = node.visit(&mut c);
     c.n
 }
@@ -387,13 +392,14 @@ pub fn bare(q: &Query) -> bool {
 }
 
 /// Every column reference of an expression written as `relation.column`, by the relation's
-/// qualifier and the column's own name, in `quote` where it is quoted; none when a reference names
-/// no column of `rels`, or names one ambiguously. A query nested in the expression is left as
-/// written.
-pub fn qualified<K>(e: &Expr, rels: &[Rel<K>], quote: char) -> Option<Expr> {
+/// qualifier and the column's own name, in `quote`: where the statement quoted it under MySQL's
+/// rule, where its name needs it under PostgreSQL's. None when a reference names no column of
+/// `rels`, or names one ambiguously. A query nested in the expression is left as written.
+pub fn qualified<K>(e: &Expr, rels: &[Rel<K>], quote: char, names: Names) -> Option<Expr> {
     struct Qualify<'a, K> {
         rels: &'a [Rel<K>],
         quote: char,
+        names: Names,
         depth: usize,
         failed: bool,
     }
@@ -412,8 +418,8 @@ pub fn qualified<K>(e: &Expr, rels: &[Rel<K>], quote: char) -> Option<Expr> {
                 return ControlFlow::Continue(());
             }
             if let Expr::Identifier(_) | Expr::CompoundIdentifier(_) = e {
-                match column_at(e, self.rels) {
-                    Some((r, c)) => *e = reference(&self.rels[r], c, e, self.quote),
+                match column_at(e, self.rels, self.names) {
+                    Some((r, c)) => *e = reference(&self.rels[r], c, e, self.quote, self.names),
                     None => self.failed = true,
                 }
             }
@@ -424,6 +430,7 @@ pub fn qualified<K>(e: &Expr, rels: &[Rel<K>], quote: char) -> Option<Expr> {
     let mut q = Qualify {
         rels,
         quote,
+        names,
         depth: 0,
         failed: false,
     };
@@ -431,39 +438,46 @@ pub fn qualified<K>(e: &Expr, rels: &[Rel<K>], quote: char) -> Option<Expr> {
     (!q.failed).then_some(e)
 }
 
-/// A reference to a relation's column, `qualifier.column`, keeping the quoting the statement gave
-/// the column, in `quote`.
-fn reference<K>(rel: &Rel<K>, column: usize, written: &Expr, quote: char) -> Expr {
+/// A reference to a relation's column, `qualifier.column`, in `quote`: under MySQL's rule keeping
+/// the quoting the statement gave the column, under PostgreSQL's quoted where the name the server
+/// keeps needs it.
+fn reference<K>(rel: &Rel<K>, column: usize, written: &Expr, quote: char, names: Names) -> Expr {
     let name = rel.shape.columns[column].name.clone().unwrap_or_default();
-    let quoted = match written {
-        Expr::Identifier(i) => i.quote_style.is_some(),
-        Expr::CompoundIdentifier(p) => p.last().is_some_and(|i| i.quote_style.is_some()),
-        _ => false,
-    };
-    let bare = name
-        .bytes()
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    let col = if quoted || !bare {
-        Ident::with_quote(quote, name)
-    } else {
-        Ident::new(name)
+    let col = match names {
+        Names::MySql { .. } => {
+            let quoted = match written {
+                Expr::Identifier(i) => i.quote_style.is_some(),
+                Expr::CompoundIdentifier(p) => p.last().is_some_and(|i| i.quote_style.is_some()),
+                _ => false,
+            };
+            let bare = name
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if quoted || !bare {
+                Ident::with_quote(quote, doubled(&name, quote))
+            } else {
+                Ident::new(name)
+            }
+        }
+        Names::Postgres => crate::text::ident(&name, quote),
     };
     Expr::CompoundIdentifier(vec![rel.qualifier.clone(), col])
 }
 
 /// The relations an expression's column references name, by their position in `rels`; the
 /// expression must already be qualified.
-pub fn relations_of<K>(e: &Expr, rels: &[Rel<K>]) -> BTreeSet<usize> {
+pub fn relations_of<K>(e: &Expr, rels: &[Rel<K>], names: Names) -> BTreeSet<usize> {
     struct Find<'a, K> {
         rels: &'a [Rel<K>],
+        names: Names,
         found: BTreeSet<usize>,
     }
     impl<K> Visitor for Find<'_, K> {
         type Break = ();
         fn pre_visit_expr(&mut self, e: &Expr) -> ControlFlow<()> {
-            if let Some((r, _)) = column_at(e, self.rels) {
+            if let Some((r, _)) = column_at(e, self.rels, self.names) {
                 self.found.insert(r);
             }
             ControlFlow::Continue(())
@@ -471,6 +485,7 @@ pub fn relations_of<K>(e: &Expr, rels: &[Rel<K>]) -> BTreeSet<usize> {
     }
     let mut f = Find {
         rels,
+        names,
         found: BTreeSet::new(),
     };
     let _ = e.visit(&mut f);
@@ -545,7 +560,7 @@ pub fn fresh(base: &str, used: &mut BTreeSet<String>) -> String {
 
 /// Whether some of `rels` are joined to each other by the conditions: each reached from the first
 /// through conditions that read it and one already reached.
-pub fn connected<K>(members: &[usize], conds: &[Expr], rels: &[Rel<K>]) -> bool {
+pub fn connected<K>(members: &[usize], conds: &[Expr], rels: &[Rel<K>], names: Names) -> bool {
     let Some(&start) = members.first() else {
         return false;
     };
@@ -553,7 +568,7 @@ pub fn connected<K>(members: &[usize], conds: &[Expr], rels: &[Rel<K>]) -> bool 
     loop {
         let before = reached.len();
         for c in conds {
-            let on = relations_of(c, rels);
+            let on = relations_of(c, rels, names);
             if on.iter().any(|r| reached.contains(r)) {
                 for r in on {
                     if !reached.contains(&r) {
@@ -570,23 +585,23 @@ pub fn connected<K>(members: &[usize], conds: &[Expr], rels: &[Rel<K>]) -> bool 
 }
 
 /// The names of the tables and WITH queries a part of a statement reads by one name alone, at any
-/// depth.
-pub fn tables_read<V: Visit + ?Sized>(node: &V) -> BTreeSet<String> {
-    struct Tables(BTreeSet<String>);
+/// depth, each as the server keeps it.
+pub fn tables_read<V: Visit + ?Sized>(node: &V, names: Names) -> BTreeSet<String> {
+    struct Tables(BTreeSet<String>, Names);
     impl Visitor for Tables {
         type Break = ();
         fn pre_visit_table_factor(&mut self, tf: &TableFactor) -> ControlFlow<()> {
             if let TableFactor::Table { name, .. } = tf {
                 if let [part] = name.0.as_slice() {
                     if let Some(i) = part.as_ident() {
-                        self.0.insert(i.value.clone());
+                        self.0.insert(self.1.kept(i));
                     }
                 }
             }
             ControlFlow::Continue(())
         }
     }
-    let mut t = Tables(BTreeSet::new());
+    let mut t = Tables(BTreeSet::new(), names);
     let _ = node.visit(&mut t);
     t.0
 }
