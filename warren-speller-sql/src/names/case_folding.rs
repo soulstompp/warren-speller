@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Kenneth Allen Flegal
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: (MIT OR Apache-2.0) AND Unicode-3.0
 
 //! Unicode's simple case folding, version 17.0.0: each character `CaseFolding.txt` maps with
 //! status C or S, beside the character it folds to, in the order of their code points. Every

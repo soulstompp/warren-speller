@@ -16,3 +16,6 @@ folding (Unicode 17.0.0) and tables exactly under 0; or PostgreSQL's, where a na
 quotes is folded to lower case, A to Z only, and a quoted one compares exactly. A name is read with
 a quote the statement doubled inside it once, and written with each quote inside it twice.
 `Names::collision` finds two names of a list the server reads as one.
+
+The crate is `(MIT OR Apache-2.0) AND Unicode-3.0`: the case-folding table is Unicode's data,
+under the Unicode License v3, in `LICENSE-UNICODE`.

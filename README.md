@@ -34,6 +34,9 @@ Licensed under either of
 
 at your option.
 
+warren-speller-sql also carries a table of Unicode's simple case folding, which is Unicode's data
+under the Unicode License v3 ([LICENSE-UNICODE](warren-speller-sql/LICENSE-UNICODE)).
+
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the
 work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
 additional terms or conditions.

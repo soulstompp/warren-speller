@@ -80,7 +80,8 @@ Licensed under either of
 at your option.
 
 The table of Unicode's simple case folding (`src/names/case_folding.rs`, Unicode 17.0.0) is
-Unicode's data, taken from `CaseFolding.txt` under the Unicode License v3, whose notice it carries.
+Unicode's data, taken from `CaseFolding.txt` under the Unicode License v3
+([LICENSE-UNICODE][LICENSE-UNICODE]), whose notice it carries.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
@@ -89,3 +90,4 @@ additional terms or conditions.
 [mysql]: https://github.com/soulstompp/warren-speller/blob/HEAD/warren-speller-mysql/README.md
 [LICENSE-APACHE]: https://github.com/soulstompp/warren-speller/blob/HEAD/warren-speller-sql/LICENSE-APACHE
 [LICENSE-MIT]: https://github.com/soulstompp/warren-speller/blob/HEAD/warren-speller-sql/LICENSE-MIT
+[LICENSE-UNICODE]: https://github.com/soulstompp/warren-speller/blob/HEAD/warren-speller-sql/LICENSE-UNICODE
