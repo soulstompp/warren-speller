@@ -4,6 +4,7 @@
 //! Reading a statement's text in a dialect sqlparser reads, with string literals kept exactly as
 //! written, so that a statement written back reads the same on the server; and writing a name.
 
+use crate::names::doubled;
 use sqlparser::ast::{Expr, Ident, Query, Statement};
 use sqlparser::dialect::Dialect;
 use sqlparser::keywords::ALL_KEYWORDS;
@@ -44,7 +45,9 @@ pub fn parse_expr(dialect: &dyn Dialect, text: &str) -> Option<Expr> {
     (parser.peek_token().token == Token::EOF).then_some(expr)
 }
 
-/// An identifier for a name a respelling writes: plain when it can be, in `quote` otherwise.
+/// An identifier for a name a respelling writes, the name as the server keeps it: plain where it
+/// is ASCII lower case and no keyword, which MySQL and PostgreSQL both read as written; in `quote`
+/// otherwise, each quote it holds written twice.
 pub fn ident(name: &str, quote: char) -> Ident {
     let plain = name
         .bytes()
@@ -57,6 +60,6 @@ pub fn ident(name: &str, quote: char) -> Ident {
     if plain && !ALL_KEYWORDS.contains(&upper.as_str()) {
         Ident::new(name)
     } else {
-        Ident::with_quote(quote, name)
+        Ident::with_quote(quote, doubled(name, quote))
     }
 }
