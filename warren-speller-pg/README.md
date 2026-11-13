@@ -259,7 +259,7 @@ is kept as a whole.
 ```toml
 [dependencies]
 pgrx = "=0.19.2"
-warren-speller-pg = { version = "0.1", default-features = false }
+warren-speller-pg = { version = "0.0.1", default-features = false }
 
 [features]
 pg16 = ["pgrx/pg16", "warren-speller-pg/pg16"]

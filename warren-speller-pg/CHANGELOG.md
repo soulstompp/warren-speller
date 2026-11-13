@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0
+## 0.0.1
 
 The first release under this name, in the warren-speller repository beside the MySQL speller: the
 code of warren-pg-speller 0.1.2, whose changes up to then are in [its changelog][before]. The one
