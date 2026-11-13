@@ -20,6 +20,7 @@ pg15 = ["pgrx/pg15", "pgrx-tests/pg15", "warren-speller-pg/pg15"]
 pg16 = ["pgrx/pg16", "pgrx-tests/pg16", "warren-speller-pg/pg16"]
 pg17 = ["pgrx/pg17", "pgrx-tests/pg17", "warren-speller-pg/pg17"]
 pg18 = ["pgrx/pg18", "pgrx-tests/pg18", "warren-speller-pg/pg18"]
+pg19 = ["pgrx/pg19", "pgrx-tests/pg19", "warren-speller-pg/pg19"]
 pg_test = []
 
 [dependencies]

@@ -111,12 +111,12 @@ mod tests {
     fn a_unique_column_not_null_by_a_constraint_not_validated_leaves_the_statement_as_written() {
         // a NOT NULL constraint takes NOT VALID from PostgreSQL 18; before it, a column is NOT NULL
         // only once SET NOT NULL has read every row, and the constraint not validated is a CHECK
-        #[cfg(feature = "pg18")]
+        #[cfg(any(feature = "pg18", feature = "pg19"))]
         let (unchecked, validated) = (
             "ALTER TABLE counted ADD CONSTRAINT counted_u_not_null NOT NULL u NOT VALID",
             "ALTER TABLE counted VALIDATE CONSTRAINT counted_u_not_null",
         );
-        #[cfg(not(feature = "pg18"))]
+        #[cfg(not(any(feature = "pg18", feature = "pg19")))]
         let (unchecked, validated) = (
             "ALTER TABLE counted ADD CONSTRAINT counted_u_not_null CHECK (u IS NOT NULL) NOT VALID",
             "ALTER TABLE counted VALIDATE CONSTRAINT counted_u_not_null; \

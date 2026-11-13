@@ -26,3 +26,47 @@ pub(crate) unsafe fn analyze_and_rewrite(
         )
     }
 }
+
+/// `query`, whose text is `text`, planned through the planner hooks under `options`.
+pub(crate) unsafe fn planner(
+    query: *mut pg_sys::Query,
+    text: *const c_char,
+    options: i32,
+) -> *mut pg_sys::PlannedStmt {
+    #[cfg(feature = "pg19")]
+    {
+        pg_sys::planner(
+            query,
+            text,
+            options,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        pg_sys::planner(query, text, options, std::ptr::null_mut())
+    }
+}
+
+/// `query`, whose text is `text`, planned by PostgreSQL's standard planner alone under `options`.
+pub(crate) unsafe fn standard_planner(
+    query: *mut pg_sys::Query,
+    text: *const c_char,
+    options: i32,
+) -> *mut pg_sys::PlannedStmt {
+    #[cfg(feature = "pg19")]
+    {
+        pg_sys::standard_planner(
+            query,
+            text,
+            options,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        pg_sys::standard_planner(query, text, options, std::ptr::null_mut())
+    }
+}

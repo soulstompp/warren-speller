@@ -169,7 +169,6 @@ pub(crate) fn explain(sql: &str) -> String {
 /// the standard planner's plan of it as written.
 pub(crate) fn respelled(sql: &str) -> bool {
     use std::ffi::{c_void, CStr, CString};
-    use std::ptr::null_mut;
     unsafe {
         let text = CString::new(sql).unwrap();
         let raw = pg_sys::pg_parse_query(text.as_ptr());
@@ -179,8 +178,8 @@ pub(crate) fn respelled(sql: &str) -> bool {
         let copy = || pg_sys::copyObjectImpl(query as *const c_void) as *mut pg_sys::Query;
         let options = pg_sys::CURSOR_OPT_PARALLEL_OK as i32;
         let (hooked, written) = (
-            pg_sys::planner(copy(), text.as_ptr(), options, null_mut()),
-            pg_sys::standard_planner(copy(), text.as_ptr(), options, null_mut()),
+            crate::compat::planner(copy(), text.as_ptr(), options),
+            crate::compat::standard_planner(copy(), text.as_ptr(), options),
         );
         let tree = |s: *mut pg_sys::PlannedStmt| {
             CStr::from_ptr(pg_sys::nodeToString((*s).planTree as *const c_void))
