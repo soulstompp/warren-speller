@@ -280,9 +280,8 @@ extension's library before the statement is planned: `shared_preload_libraries` 
 every session, `session_preload_libraries` for the new sessions of the database or role it is set
 on, and `LOAD` for one session.
 
-It needs PostgreSQL 14 to 18 and pgrx 0.19.2, a feature for each, `pg14` to `pg18`. The `pg18`
-feature is the default; `pg19` builds the hook for PostgreSQL 19's planner signature, as pgrx 0.19.2
-binds its beta 2, and is not yet tested.
+It needs PostgreSQL 14 to 19 and pgrx 0.19.2, a feature for each, `pg14` to `pg19`. The `pg18`
+feature is the default. Its laws pass on 14 to 18, and on 19's release candidate, 19rc1.
 
 ## The queries it reads
 
@@ -351,8 +350,8 @@ whose `_PG_init` calls `init`, and which is never published: one module for each
 question that reaches all three, one for what a respelled statement reads, as whom, what its plan
 rests on, and how it is planned when its spelling fails, and one that makes the tables the tests
 run on, with unique keys alone or with B-trees; and a test that a session respells its next
-statement once it loads the library. `cargo pgrx test pg18` (or `pg14` to `pg17`) in that
-directory runs them.
+statement once it loads the library. `cargo pgrx test pg18` (or any of `pg14` to `pg19`) in
+that directory runs them.
 
 ## License
 
