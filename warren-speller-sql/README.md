@@ -15,7 +15,8 @@ code on what it writes.
 It is for whoever respells SQL text before a server plans it: in a program, a proxy or a driver.
 [warren-speller-mysql][mysql] is built on it. It reads, and leaves the writing to the speller.
 
-It is a library, licensed `MIT OR Apache-2.0`.
+It is a library, licensed `MIT OR Apache-2.0`, with Unicode's case-folding data under the Unicode
+License v3 (see *License*).
 
 ## What it reads
 
@@ -65,7 +66,8 @@ Each engine answers these its own way, so each speller brings its own answers:
   read a `SELECT` and its relations, each comparing names by the rule it is given.
 - `names::Names` is the rule: `Names::MySql { lower_case_table_names }` or `Names::Postgres`.
   `Names::kept` reads a name as the server keeps it, `Names::same` compares two, and
-  `Names::collision` finds the first two of a list the server reads as one.
+  `Names::collision` finds the first two of a list the server reads as one, and `Names::compared`
+  gives a name as the server compares it, the name a derived schema gives a column.
 - The crate re-exports sqlparser, so the syntax trees are the ones it reads.
 
 ## License
