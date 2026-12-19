@@ -281,7 +281,7 @@ every session, `session_preload_libraries` for the new sessions of the database 
 on, and `LOAD` for one session.
 
 It needs PostgreSQL 14 to 19 and pgrx 0.19.2, a feature for each, `pg14` to `pg19`. The `pg18`
-feature is the default. Its laws pass on 14 to 18, and on 19's release candidate, 19rc1.
+feature is the default. Its laws pass on each.
 
 ## The queries it reads
 
