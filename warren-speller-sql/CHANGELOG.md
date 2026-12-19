@@ -3,7 +3,7 @@
 
 # Changelog
 
-## 0.1.0
+## 0.0.1
 
 The first release: the part of warren-speller-mysql that reads a statement on sqlparser's syntax
 tree (a `SELECT`'s relations, joins and conditions, and the statement's text), as a crate of its own
